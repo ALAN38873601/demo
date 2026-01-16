@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.orderingtest.mapper.StockLockMapper">
+    <insert id="insertStockLock" parameterType="com.orderingtest.entity.StockLockDetail">
+        INSERT INTO stock_lock_detail (order_id,product_id,lock_num)
+        VALUES (#{orderId},#{productId},#{lockNum})
+    </insert>
+    <select id="selectByOrderIdAndStatus" resultType="com.orderingtest.entity.StockLockDetail">
+        SELECT *
+        FROM stock_lock_detail
+        WHERE order_id = #{orderId}
+        AND lock_status = 0
+    </select>
+
+    <update id="updateConfirmLock" parameterType="java.lang.Long">
+        UPDATE stock_lock_detail
+        SET lock_status = 1
+        WHERE order_id = #{orderId}
+    </update>
+
+    <update id="updateReleaseLock" parameterType="java.lang.Long">
+        UPDATE stock_lock_detail
+        SET lock_status = 2
+        WHERE order_id = #{orderId}
+    </update>
+
+</mapper>
