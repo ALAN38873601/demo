@@ -18,7 +18,7 @@
         WHERE
             product_id = #{productId}  <!-- productId -->
         AND available_stock >= #{lockedStock}  <!-- 有足够的可用库存锁定-->
-        AND version = #{currentVersion}  <!-- 版本号匹配才更新-->
+        AND version = #{version}  <!-- 版本号匹配才更新-->
         AND is_deleted = 0;  <!-- 过滤逻辑删除的库存记录-->
     </update>
     <update id="updateForUnlock" parameterType="com.orderingtest.entity.StockEntity">
@@ -31,19 +31,6 @@
             s.product_id = #{productId}
           and s.locked_stock>= #{lockedStock}
           and s.version = #{version}
-    </update>
-
-    <update id="deductLockedStock" parameterType="map">
-        UPDATE
-            t_stock as s
-        SET
-            s.locked_stock = s.locked_stock - #{lockedStock},
-            s.available_stock = s.available_stock - #{lockedStock},
-            s.version = s.version + 1
-        WHERE
-            s.product_id = #{productId}
-        AND s.locked_stock >= #{lockedStock}
-        AND s.version = #{version}
     </update>
 
     <delete id="deleteAll">
@@ -84,5 +71,17 @@
             product_id = #{productId}
         AND version = #{version}
     </update>
+
+    <select id="selectByProductIds" parameterType="list" resultType="com.orderingtest.entity.StockEntity">
+        SELECT * FROM t_stock
+        WHERE product_id IN
+        <foreach collection="productIds" item="productId" open="(" separator="," close=")">
+            #{productId}
+        </foreach>
+        AND is_deleted = 0
+    </select>
+    <select id="selectByProductForUpdate" resultType="com.orderingtest.entity.StockEntity">
+         select * from t_stock where product_id = #{productId} for update
+    </select>
 
 </mapper>

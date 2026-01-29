@@ -13,6 +13,12 @@
         WHERE order_id = #{orderId}
         AND lock_status = 0
     </select>
+    <select id="selectByOrderIdAndProductId" parameterType="map" resultType="com.orderingtest.entity.StockLockDetail">
+        SELECT *
+        FROM stock_lock_detail
+        WHERE order_id = #{orderId}
+        AND product_id = #{productId}
+    </select>
 
     <update id="updateConfirmLock" parameterType="java.lang.Long">
         UPDATE stock_lock_detail

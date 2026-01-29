@@ -57,11 +57,11 @@ public class OrderController {
                 return ResponseEntity.badRequest().body(new CreateOrderResponse(false, null, "订单项列表长度超出限制"));
             }
             for (CreateOrderRequest.OrderItem item : request.getItems()) {
-                if (item.getProductId() == null || item.getOrderNum() == null || item.getPrice() == null) {
+                if (item.getProductId() == null || item.getOrderNum() == null) {
                     return ResponseEntity.badRequest().body(new CreateOrderResponse(false, null, "订单项参数不完整"));
                 }
-                if (item.getOrderNum() <= 0 || item.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
-                    return ResponseEntity.badRequest().body(new CreateOrderResponse(false, null, "订单项数量或价格无效"));
+                if (item.getOrderNum() <= 0) {
+                    return ResponseEntity.badRequest().body(new CreateOrderResponse(false, null, "订单项数量必须大于0，商品ID："+item.getProductId()));
                 }
             }
 
@@ -75,7 +75,7 @@ public class OrderController {
                 OrderItemEntity orderItem = new OrderItemEntity();
                 orderItem.setProductId(item.getProductId());
                 orderItem.setOrderNum(item.getOrderNum());
-                orderItem.setPrice(item.getPrice());
+                //orderItem.setPrice(item.getPrice());
                 orderItems.add(orderItem);
             }
             boolean result = orderService.createOrder(order, orderItems);

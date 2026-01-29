@@ -17,6 +17,9 @@ public interface StockLockMapper {
     void updateConfirmLock(@Param("orderId") Long orderId,
                            @Param("productId") Long productId);
 
+    StockLockDetail selectByOrderIdAndProductId(@Param("orderId") Long orderId,
+                                                @Param("productId") Long productId);
+
 
 
 

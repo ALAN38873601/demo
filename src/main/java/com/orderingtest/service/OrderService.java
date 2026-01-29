@@ -1,13 +1,7 @@
 package com.orderingtest.service;
 
-import com.orderingtest.entity.OrderEntity;
-import com.orderingtest.entity.OrderItemEntity;
-import com.orderingtest.entity.StockEntity;
-import com.orderingtest.entity.StockLockDetail;
-import com.orderingtest.mapper.OrderItemMapper;
-import com.orderingtest.mapper.OrderMapper;
-import com.orderingtest.mapper.StockLockMapper;
-import com.orderingtest.mapper.StockMapper;
+import com.orderingtest.entity.*;
+import com.orderingtest.mapper.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +13,9 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class OrderService {
@@ -35,12 +31,17 @@ public class OrderService {
     @Autowired
     private OrderItemMapper orderItemMapper;
 
+    @Autowired
+    private ProductMapper productMapper;
+    @Autowired
+    private StockLockService stockLockService;
+
     private static final int ORDER_STATUS_PENDING = 0; //订单状态：0-待支付
     private static final int ORDER_STATUS_CONFIRMED = 1; //订单状态：1-已支付
     private static final int LOCK_STATUS_PENDING = 0; //锁定状态：0-待锁定
     private static final int LOCK_STATUS_CONFIRMED = 1; //锁定状态：1-已锁定
     private static final int MAX_RETRIES = 3; //最大重试次数
-    private static final int RETRY_DELAY_MS = 200; //重试延迟时间（毫秒）
+    private static final int RETRY_DELAY_MS = 300; //重试延迟时间（毫秒）
     private static final Logger logger = LoggerFactory.getLogger(OrderService.class);
 
     private String generateOrderNo() {
@@ -48,7 +49,7 @@ public class OrderService {
         // 格式: ORD + 时间戳 + 随机数
         return "ORD" + System.currentTimeMillis() + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
     }
-
+    @Transactional(rollbackFor = Exception.class)
     public boolean createOrder(OrderEntity orderEntity, List<OrderItemEntity> orderItemList) {
         orderEntity.setOrderNo(generateOrderNo());
         logger.info("订单编号：{}", orderEntity.getOrderNo()); //生成订单号
@@ -63,19 +64,83 @@ public class OrderService {
         }
         orderEntity.setQuantity(totalQuantity);
         logger.info("订单总数量：{}",totalQuantity);
+
+
         //初始化订单价格
         BigDecimal totalPrice = BigDecimal.ZERO;
         //计算总价
         for (OrderItemEntity item : orderItemList) {
-            //获取商品单价
-            BigDecimal itemPrice = item.getPrice() != null ? item.getPrice() : BigDecimal.ZERO;
-            //订单项总价
-            totalPrice = totalPrice.add(itemPrice.multiply(BigDecimal.valueOf(item.getOrderNum())));
-        }
-        //设置总价
-        orderEntity.setTotalPrice(totalPrice);
-        logger.info("订单总价：{}", totalPrice);
+            Long productId = item.getProductId();
+            Integer orderNum = item.getOrderNum();
 
+            //验证商品 id和 下单数量不能为空
+            if (productId == null){
+                logger.error("商品ID不能为空");
+                throw new RuntimeException("商品ID不能为空");
+            }
+            if (orderNum == null || orderNum <= 0) {
+                logger.error("订单数量不能为空");
+                throw new RuntimeException("订单数量不能为空");
+            }
+            ProductEntity product = productMapper.selectByProductId(productId);
+            if (product == null){
+                logger.error("商品不存在，商品 ID：{}",productId);
+                throw new RuntimeException("商品不存在："+productId);
+            }
+            BigDecimal productPrice = product.getPrice();
+            if(productPrice == null || productPrice.compareTo(BigDecimal.ZERO) <= 0){
+                logger.error("商品价格无效，商品id：{}，价格：{}",productId,productPrice);
+                throw new RuntimeException("商品价格无效"+productId);
+            }
+            item.setPrice(productPrice);
+            BigDecimal ItemTotalPrice = productPrice.multiply(BigDecimal.valueOf(orderNum));
+            totalPrice = totalPrice.add(ItemTotalPrice);
+
+            logger.info("商品id{}，单价：{}，数量：{}，小计：{}",productId,productPrice,orderNum,ItemTotalPrice);
+        }
+//        for (OrderItemEntity item : orderItemList){
+//            long productId = item.getProductId();
+//            Integer orderNum = item.getOrderNum();
+//            StockEntity stockEntity = stockMapper.selectByProductId(productId);
+//            if (stockEntity == null){
+//                logger.error("商品无库存记录，商品ID：{}",productId);
+//                throw new RuntimeException("商品ID："+productId+"无库存记录");
+//            }
+//            if (stockEntity.getAvailableStock() < orderNum){
+//                logger.error("商品库存不足，商品ID：{}",productId);
+//                throw new RuntimeException("商品ID："+productId+"库存不足");
+//            }
+//        }
+// 1. 提取所有商品ID（去重）
+        List<Long> productIds = orderItemList.stream()
+                .map(OrderItemEntity::getProductId)
+                .distinct()
+                .collect(Collectors.toList());
+
+// 2. 批量查询库存
+        List<StockEntity> stockList = stockMapper.selectByProductIds(productIds);
+        Map<Long, StockEntity> stockMap = stockList.stream()
+                .collect(Collectors.toMap(StockEntity::getProductId, s -> s));
+
+// 3. 校验库存
+        for (OrderItemEntity item : orderItemList) {
+            Long productId = item.getProductId();
+            Integer orderNum = item.getOrderNum();
+            StockEntity stockEntity = stockMap.get(productId);
+
+            if (stockEntity == null) {
+                logger.error("商品无库存记录：{}", productId);
+                throw new RuntimeException("商品ID:" + productId + " 无库存记录");
+            }
+            if (stockEntity.getAvailableStock() < orderNum) {
+                logger.error("商品库存不足：{}，剩余库存：{}，需下单：{}",
+                        productId, stockEntity.getAvailableStock(), orderNum);
+                throw new RuntimeException("商品ID:" + productId + " 库存不足，剩余库存：" + stockEntity.getAvailableStock());
+            }
+        }
+        //设置订单总价
+        orderEntity.setTotalPrice(totalPrice);
+        logger.info("订单总价：{}",totalPrice);
 
         //设置订单创建时间
         Timestamp now = new Timestamp(System.currentTimeMillis());
@@ -90,63 +155,10 @@ public class OrderService {
             item.setOrderId(orderEntity.getId());
             orderItemMapper.insertOrderItem(item);
 
-            lockStockWithRetry(item.getProductId(), item.getOrderNum(), orderEntity.getId());
+            stockLockService.lockStockWithRetry(item.getProductId(), item.getOrderNum(), orderEntity.getId());
         }
         return true;
     }
-
-    @Transactional(rollbackFor = Exception.class)
-    public void lockStockWithRetry(Long productId, Integer quantity, Long orderId) {
-        int retryCount = 0;
-        while (retryCount < MAX_RETRIES) {
-            try {
-                // 查询库存
-                StockEntity stockEntity = stockMapper.selectByProductId(productId);
-
-                if (stockEntity == null || stockEntity.getAvailableStock() < quantity) {
-                    logger.error("商品库存不足：{}", productId);
-                    throw new RuntimeException("商品ID:" + productId+"库存不足");
-                }
-
-                    // 尝试锁定库存
-                    int updated = stockMapper.updateForLock(productId, quantity, stockEntity.getVersion());
-                    if (updated > 0) {
-                        logger.info("锁定库存成功：商品id：{},当前版本号：{}", productId, stockEntity.getVersion());
-
-
-                        // 记录锁定详情
-                        StockLockDetail stockLockDetail = new StockLockDetail();
-                        stockLockDetail.setProductId(productId);
-                        stockLockDetail.setOrderId(orderId);
-                        stockLockDetail.setLockNum(quantity);
-                        stockLockDetail.setLockStatus(LOCK_STATUS_PENDING);
-                        stockLockDetail.setCreateTime(new Date());
-                        stockLockMapper.insertStockLock(stockLockDetail);
-                        return;
-                    } else {
-                        logger.warn("乐观锁更新失败，准备重试：产品ID={}，当前版本号={}",
-                                productId, stockEntity.getVersion());
-                        retryCount++;
-                        if (retryCount >= MAX_RETRIES) {
-                            logger.warn("锁定失败，已达最大重试次数");
-                            throw new RuntimeException("锁定失败，已达最大重试次数");
-                        }
-                    }
-                } catch (Exception e) {
-                    retryCount++;
-                    if (retryCount >= MAX_RETRIES) {
-                        throw new RuntimeException("锁定失败，已达最大重试次数" + e.getMessage());
-                    }
-                    logger.warn("锁定失败，准备第{}次重试", retryCount);
-                    try {
-                        Thread.sleep((long) RETRY_DELAY_MS * retryCount);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        throw new RuntimeException("重试中断");
-                    }
-                }
-            }
-        }
 
 
 
@@ -170,7 +182,6 @@ public class OrderService {
                             lockDetail.getProductId(),
                             stock.getVersion()
                     );
-                    logger.info("");
 
                     if (updated == 0) {
                         logger.error("库存更新失败，可能存在并发问题");
@@ -195,12 +206,15 @@ public class OrderService {
                     Thread.sleep(RETRY_DELAY_MS);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
+                    logger.warn("重试过程被中断{}",e.getMessage());
                     throw new RuntimeException("重试过程被中断");
                 }
             } catch (Exception e) {
+                logger.error("库存扣减失败：{}", e.getMessage());
                 throw new RuntimeException("库存扣减失败：" + e.getMessage());
             }
         }
+        logger.error("库存扣减失败，重试次数已达上限");
         throw new RuntimeException("库存扣减失败，重试次数已达上限");
     }
 }

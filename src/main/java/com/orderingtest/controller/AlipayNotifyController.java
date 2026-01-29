@@ -58,7 +58,7 @@ public class AlipayNotifyController {
             boolean result = orderService.confirmOrder(orderEntity, orderItems);
             if (result) {
                logger.info("订单{}支付成功",orderId);
-               logger.info("库存已扣减：订单id：{}，");
+               logger.info("库存已扣减：订单id：{}",orderId);
                 return SUCCESS;
             } else {
                 logger.info("订单{}支付失败",orderId);

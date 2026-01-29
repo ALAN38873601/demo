@@ -22,7 +22,7 @@ public class CreateOrderRequest {
         //商品ID
         private Integer orderNum;
         //商品数量
-        private BigDecimal price;
+        //private BigDecimal price;
         //商品价格
     }
 }
